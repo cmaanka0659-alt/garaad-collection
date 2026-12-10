@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="so">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garaad Collection</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}
+*{box-sizing:border-box}body{margin:0}.top{background:#123b67;color:white;padding:22px 16px}
+.wrap{max-width:950px;margin:auto;padding:18px}.top .wrap{padding:0 18px}
+h1{margin:0;font-size:25px}.sub{opacity:.85;margin-top:6px}
+.card{background:white;border-radius:14px;padding:18px;margin:16px 0;box-shadow:0 3px 15px #14243a12}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stat small{color:#65738a}.stat strong{display:block;font-size:24px;margin-top:8px;overflow-wrap:anywhere}
+input,button{font:inherit}input{width:100%;padding:12px;border:1px solid #ccd5e2;border-radius:9px;margin:6px 0 12px}
+label{font-weight:600;font-size:14px}button{border:0;border-radius:9px;padding:11px 15px;background:#1769aa;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#e7eef7;color:#183b5d}button.danger{background:#b83232}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.rowhead{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid #e6ebf2}
+th{font-size:13px;color:#52647b}td{font-size:14px}.money{font-weight:700;white-space:nowrap}
+.hidden{display:none!important}.hint{font-size:13px;color:#66758a;line-height:1.5}
+#status{margin:10px 0;font-size:14px}.error{color:#b42318}.ok{color:#087443}
+@media(max-width:620px){.wrap{padding:12px}.card{padding:14px}.stats{grid-template-columns:1fr 1fr}table{font-size:12px}th,td{padding:10px 6px}.stat strong{font-size:19px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><h1>Garaad Collection</h1><div class="sub">Diiwaanka lacagaha la qabtay</div></div></header>
+<main class="wrap">
+  <div class="stats">
+    <section class="card stat"><small>Wadarta lacagta</small><strong id="total">—</strong></section>
+    <section class="card stat"><small>Tirada diiwaannada</small><strong id="count">—</strong></section>
+  </div>
+  <section class="card">
+    <div class="rowhead"><h2 style="margin:0;font-size:19px">Diiwaanka lacagaha</h2><button id="loginToggle" class="secondary">Admin Login</button></div>
+    <div id="loginBox" class="hidden">
+      <hr style="border:0;border-top:1px solid #e6ebf2;margin:16px 0">
+      <label for="email">Email-ka Admin</label><input id="email" type="email" autocomplete="username" placeholder="Admin email">
+      <label for="password">Password-ka</label><input id="password" type="password" autocomplete="current-password" placeholder="Password">
+      <div class="actions"><button id="loginBtn">Gal</button><button id="logoutBtn" class="secondary hidden">Ka bax</button></div>
+    </div>
+    <div id="adminForm" class="hidden">
+      <hr style="border:0;border-top:1px solid #e6ebf2;margin:16px 0">
+      <h3 id="formTitle" style="margin:0 0 12px">Ku dar diiwaan cusub</h3>
+      <label for="person">Magaca qofka</label><input id="person" maxlength="120" placeholder="Magaca qofka">
+      <label for="amount">Lacagta laga qabtay</label><input id="amount" type="number" min="0" step="0.01" placeholder="Tusaale: 50">
+      <div class="actions"><button id="saveBtn">Kaydi</button><button id="cancelEdit" class="secondary hidden">Jooji sixidda</button></div>
+    </div>
+    <div id="status" class="hint">Diiwaannada ayaa la soo rarayaa...</div>
+    <label for="search">Raadi magaca</label><input id="search" placeholder="Qor magaca qofka...">
+    <div style="overflow-x:auto">
+      <table><thead><tr><th>No</th><th>Magaca qofka</th><th>Lacagta</th><th>Taariikhda</th><th id="actionHead" class="hidden">Sixid</th></tr></thead>
+      <tbody id="records"><tr><td colspan="5">Sug...</td></tr></tbody></table>
+    </div>
+    <p class="hint">Qof kasta oo hela linkigan wuu arki karaa diiwaannada. Kaliya Admin-ka la oggolaaday ayaa wax ku dari kara ama sixi kara.</p>
+  </section>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, getDocs, updateDoc, deleteDoc, doc, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDnTRPj3z5vi7H71N2zkAOWC_H-oZJBvDE",
+  authDomain: "garaad-collection.firebaseapp.com",
+  projectId: "garaad-collection",
+  storageBucket: "garaad-collection.firebasestorage.app",
+  messagingSenderId: "395211035578",
+  appId: "1:395211035578:web:aef9eefc0ba1c293c30383",
+  measurementId: "G-D9JCBMBSJZ"
+};
+const ADMIN_UID = "GcPv4sY2oOPdrC5lpsPb4B121bq2";
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+let isAdmin = false, editingId = null, allRecords = [];
+
+function message(t, error=false){$("status").textContent=t;$("status").className=error?"error":"hint";}
+function money(v){return new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(Number(v)||0);}
+function dateText(r){if(r.dateText)return r.dateText;if(r.createdAt?.toDate)return r.createdAt.toDate().toLocaleDateString("en-GB");return "—";}
+async function loadRecords(){
+  try{
+    const snap=await getDocs(query(collection(db,"collections"),orderBy("createdAt","desc")));
+    allRecords=snap.docs.map(d=>({id:d.id,...d.data()}));
+    render(); message("Diiwaannada waa la soo raray.");
+  }catch(e){
+    try{const snap=await getDocs(collection(db,"collections"));allRecords=snap.docs.map(d=>({id:d.id,...d.data()}));render();message("Diiwaannada waa la soo raray.");}
+    catch(err){message("Xogta lama soo rari karin: "+err.message,true);}
+  }
+}
+function render(){
+  const term=$("search").value.trim().toLowerCase();
+  const rows=allRecords.filter(r=>(r.person||"").toLowerCase().includes(term));
+  $("total").textContent=money(allRecords.reduce((s,r)=>s+(Number(r.amount)||0),0));
+  $("count").textContent=allRecords.length;
+  $("actionHead").classList.toggle("hidden",!isAdmin);
+  $("records").innerHTML="";
+  if(!rows.length){$("records").innerHTML='<tr><td colspan="5">Wax diiwaan ah lama helin.</td></tr>';return;}
+  rows.forEach((r,i)=>{
+    const tr=document.createElement("tr");
+    const cells=[String(i+1),r.person||"",money(r.amount),dateText(r)];
+    cells.forEach((v,j)=>{const td=document.createElement("td");td.textContent=v;if(j===2)td.className="money";tr.appendChild(td);});
+    if(isAdmin){
+      const td=document.createElement("td"),wrap=document.createElement("div");wrap.className="actions";
+      const edit=document.createElement("button");edit.textContent="Sixid";edit.className="secondary";edit.onclick=()=>startEdit(r);
+      const del=document.createElement("button");del.textContent="Tirtir";del.className="danger";del.onclick=()=>removeRecord(r);
+      wrap.append(edit,del);td.append(wrap);tr.append(td);
+    }
+    $("records").append(tr);
+  });
+}
+function startEdit(r){editingId=r.id;$("person").value=r.person||"";$("amount").value=r.amount??"";$("formTitle").textContent="Six diiwaanka";$("saveBtn").textContent="Cusboonaysii";$("cancelEdit").classList.remove("hidden");}
+function resetForm(){editingId=null;$("person").value="";$("amount").value="";$("formTitle").textContent="Ku dar diiwaan cusub";$("saveBtn").textContent="Kaydi";$("cancelEdit").classList.add("hidden");}
+async function removeRecord(r){if(!confirm("Ma hubtaa inaad tirtirayso diiwaanka "+r.person+"?"))return;try{await deleteDoc(doc(db,"collections",r.id));await loadRecords();}catch(e){message("Tirtiriddu ma suurtagelin: "+e.message,true);}}
+$("loginToggle").onclick=()=>$("loginBox").classList.toggle("hidden");
+$("loginBtn").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("password").value="";}catch(e){message("Gelitaanka waa fashilmay. Hubi email iyo password-ka.",true);}};
+$("logoutBtn").onclick=()=>signOut(auth);
+$("saveBtn").onclick=async()=>{
+  const person=$("person").value.trim(),amount=Number($("amount").value);
+  if(!person||$("amount").value===""||!Number.isFinite(amount)||amount<0){message("Fadlan geli magaca iyo lacag sax ah.",true);return;}
+  $("saveBtn").disabled=true;
+  try{
+    if(editingId)await updateDoc(doc(db,"collections",editingId),{person,amount});
+    else await addDoc(collection(db,"collections"),{person,amount,createdAt:serverTimestamp(),dateText:new Date().toLocaleDateString("en-GB")});
+    resetForm();await loadRecords();message("Waa la kaydiyey.");
+  }catch(e){message("Kaydintu ma suurtagelin: "+e.message,true);}
+  finally{$("saveBtn").disabled=false;}
+};
+$("cancelEdit").onclick=resetForm;
+$("search").oninput=render;
+onAuthStateChanged(auth,user=>{
+  isAdmin=!!user&&user.uid===ADMIN_UID;
+  $("adminForm").classList.toggle("hidden",!isAdmin);
+  $("logoutBtn").classList.toggle("hidden",!user);
+  $("loginBtn").classList.toggle("hidden",!!user);
+  if(user&&!isAdmin)message("Account-kan ma laha oggolaanshaha Admin.",true);
+  else if(isAdmin)message("Waxaad ku jirtaa Admin mode.");
+  render();
+});
+loadRecords();
+</script>
+</body>
+</html>
