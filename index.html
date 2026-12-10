@@ -24,6 +24,7 @@ th{font-size:13px;color:#52647b}td{font-size:14px}.money{font-weight:700;white-s
 .hidden{display:none!important}.hint{font-size:13px;color:#66758a;line-height:1.5}
 #status{margin:10px 0;font-size:14px}.error{color:#b42318}.ok{color:#087443}
 @media(max-width:620px){.wrap{padding:12px}.card{padding:14px}.stats{grid-template-columns:1fr 1fr}table{font-size:12px}th,td{padding:10px 6px}.stat strong{font-size:19px}}
+.status-paid{color:#087443;font-weight:bold}.status-unpaid{color:#8a5a00;font-weight:bold}.status-partial{color:#1769aa;font-weight:bold}
 </style>
 </head>
 <body>
@@ -56,6 +57,28 @@ th{font-size:13px;color:#52647b}td{font-size:14px}.money{font-weight:700;white-s
     </div>
     <p class="hint">Qof kasta oo hela linkigan wuu arki karaa diiwaannada. Kaliya Admin-ka la oggolaaday ayaa wax ku dari kara ama sixi kara.</p>
   </section>
+
+<section class="card" id="monthlySection">
+ <div class="rowhead"><h2 style="margin:0;font-size:19px">9-ka Qof – Lacagta Bilaha</h2><strong>$10 qofkiiba</strong></div>
+ <p class="hint">Bilowga: December 2026. Haraaga bilihii hore wuu sii gudbayaa. Lacagta qaybta ah marka hore waxay daboolaysaa daynta ugu horraysa.</p>
+ <label for="monthSelect">Dooro bisha</label><input id="monthSelect" type="month" value="2026-12">
+ <div class="stats">
+  <section class="card stat"><small>Wadarta laga rabay</small><strong id="monthlyDue">$90</strong></section>
+  <section class="card stat"><small>La bixiyey</small><strong id="monthlyPaid">$0</strong></section>
+  <section class="card stat"><small>Haraaga guud</small><strong id="monthlyBalance">$90</strong></section>
+  <section class="card stat"><small>Bishan si buuxda u bixiyey</small><strong id="monthlyCount">0 / 9</strong></section>
+ </div>
+ <div id="monthlyAdmin" class="hidden"><hr><h3>Diiwaangeli lacag-bixin</h3>
+  <label for="monthlyPerson">Magaca qofka</label><select id="monthlyPerson" style="width:100%;padding:12px;border:1px solid #ccd5e2;border-radius:9px;margin:6px 0 12px"></select>
+  <label for="monthlyAmount">Lacagta uu bixiyey ($)</label><input id="monthlyAmount" type="number" min="0.01" step="0.01" placeholder="10">
+  <button id="monthlySave">Kaydi lacag-bixinta</button>
+ </div>
+ <div id="monthlyStatus" class="hint">Diiwaanka bilaha ayaa la soo rarayaa...</div>
+ <div style="overflow-x:auto"><table><thead><tr><th>No</th><th>Magaca</th><th>Lacagta bishan</th><th>La bixiyey bishan</th><th>Haraaga guud</th><th>Xaaladda</th></tr></thead><tbody id="monthlyRows"></tbody></table></div>
+ <h3 style="font-size:16px;margin:22px 0 8px">Lacag-bixinnadii bishan</h3>
+ <div style="overflow-x:auto"><table><thead><tr><th>Magaca</th><th>Lacagta</th><th>Taariikhda</th></tr></thead><tbody id="monthlyHistory"></tbody></table></div>
+</section>
+
 </main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -74,7 +97,9 @@ const firebaseConfig = {
 const ADMIN_UID = "GcPv4sY2oOPdrC5lpsPb4B121bq2";
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
-let isAdmin = false, editingId = null, allRecords = [];
+let isAdmin = false, editingId = null, allRecords = [], monthlyPayments = [];
+const monthlyPeople = ["Cabdulaahi macalin","Safiyo macalin","Ruqiyo macalin","Cali macalin","Deeqo macalin","Khadiijo macalin","C/Raxmaan macalin","Maariyo macalin","Caaisho macalin"];
+const MONTHLY_START = "2026-12", MONTHLY_FEE = 10;
 
 function message(t, error=false){$("status").textContent=t;$("status").className=error?"error":"hint";}
 function money(v){return "$"+new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(Number(v)||0);}
@@ -113,6 +138,40 @@ function render(){
 function startEdit(r){editingId=r.id;$("person").value=r.person||"";$("amount").value=r.amount??"";$("formTitle").textContent="Six diiwaanka";$("saveBtn").textContent="Cusboonaysii";$("cancelEdit").classList.remove("hidden");}
 function resetForm(){editingId=null;$("person").value="";$("amount").value="";$("formTitle").textContent="Ku dar diiwaan cusub";$("saveBtn").textContent="Kaydi";$("cancelEdit").classList.add("hidden");}
 async function removeRecord(r){if(!confirm("Ma hubtaa inaad tirtirayso diiwaanka "+r.person+"?"))return;try{await deleteDoc(doc(db,"collections",r.id));await loadRecords();}catch(e){message("Tirtiriddu ma suurtagelin: "+e.message,true);}}
+
+function monthIndex(key){const [y,m]=key.split("-").map(Number);return y*12+m-1;}
+function monthsBetween(a,b){return Math.max(0,monthIndex(b)-monthIndex(a)+1);}
+function monthLabel(key){const [y,m]=key.split("-").map(Number);return new Date(y,m-1,1).toLocaleDateString("en-US",{month:"long",year:"numeric"});}
+function personId(name){return monthlyPeople.indexOf(name);}
+async function loadMonthly(){try{const snap=await getDocs(collection(db,"monthlyPayments"));monthlyPayments=snap.docs.map(d=>({id:d.id,...d.data()}));renderMonthly();$("monthlyStatus").textContent="Diiwaanka bilaha waa la soo raray.";}catch(e){$("monthlyStatus").textContent="Xogta bilaha lama soo rari karin: "+e.message;}}
+function renderMonthly(){
+ const month=$("monthSelect").value||MONTHLY_START;
+ const idx=monthIndex(month), nMonths=monthsBetween(MONTHLY_START,month);
+ const valid=monthlyPayments.filter(p=>p.monthKey>=MONTHLY_START&&p.monthKey<=month);
+ let totalDue=0,totalPaid=0,fullyPaid=0;
+ $("monthlyRows").innerHTML="";
+ monthlyPeople.forEach((name,i)=>{
+  const personPays=valid.filter(p=>p.personId===i).sort((a,b)=>(a.monthKey||"").localeCompare(b.monthKey||""));
+  const paid=personPays.reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+  const due=nMonths*MONTHLY_FEE, beforeDue=Math.max(0,nMonths-1)*MONTHLY_FEE;
+  const paidThis=Math.max(0,Math.min(MONTHLY_FEE,paid-beforeDue));
+  const balance=Math.max(0,due-paid), state=paidThis>=MONTHLY_FEE?"✅️ La bixiyey":paidThis>0?"Qayb laga bixiyey":"❔️ Lama bixin";
+  if(paidThis>=MONTHLY_FEE)fullyPaid++;
+  totalDue+=due;totalPaid+=Math.min(due,paid);
+  const tr=document.createElement("tr");
+  [String(i+1),name,"$"+MONTHLY_FEE,"$"+paidThis.toFixed(2),"$"+balance.toFixed(2),state].forEach((v,j)=>{const td=document.createElement("td");td.textContent=v;if(j===5)td.className=paidThis>=10?"status-paid":paidThis>0?"status-partial":"status-unpaid";tr.append(td);});
+  $("monthlyRows").append(tr);
+ });
+ $("monthlyDue").textContent="$"+totalDue.toFixed(2);$("monthlyPaid").textContent="$"+totalPaid.toFixed(2);$("monthlyBalance").textContent="$"+Math.max(0,totalDue-totalPaid).toFixed(2);$("monthlyCount").textContent=fullyPaid+" / 9";
+ const hist=valid.filter(p=>p.monthKey===month).sort((a,b)=>(a.person||"").localeCompare(b.person||""));$("monthlyHistory").innerHTML="";
+ if(!hist.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=3;td.textContent="Weli lacag-bixin laguma diiwaangelin bishan.";tr.append(td);$("monthlyHistory").append(tr);}
+ hist.forEach(p=>{const tr=document.createElement("tr");[p.person||"", "$"+(Number(p.amount)||0).toFixed(2),p.dateText||"—"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});$("monthlyHistory").append(tr);});
+ $("monthlyStatus").textContent=monthLabel(month)+" — qof kasta waxaa bishan laga rabaa $10.";
+}
+monthlyPeople.forEach((name,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=name;$("monthlyPerson").append(o);});
+$("monthSelect").addEventListener("change",renderMonthly);
+$("monthlySave").onclick=async()=>{const i=Number($("monthlyPerson").value),amount=Number($("monthlyAmount").value),month=$("monthSelect").value||MONTHLY_START;if(!isAdmin){$("monthlyStatus").textContent="Admin keliya ayaa lacag-bixin diiwaangelin kara.";return;}if(!Number.isFinite(amount)||amount<=0){$("monthlyStatus").textContent="Geli lacag sax ah oo ka weyn eber.";return;}if(month<MONTHLY_START){$("monthlyStatus").textContent="Bisha bilowga ah waa December 2026.";return;}$("monthlySave").disabled=true;try{await addDoc(collection(db,"monthlyPayments"),{personId:i,person:monthlyPeople[i],amount,monthKey:month,dateText:new Date().toLocaleDateString("en-GB"),createdAt:serverTimestamp()});$("monthlyAmount").value="";await loadMonthly();}catch(e){$("monthlyStatus").textContent="Kaydintu way fashilantay: "+e.message;}finally{$("monthlySave").disabled=false;}};
+
 $("loginToggle").onclick=()=>$("loginBox").classList.toggle("hidden");
 $("loginBtn").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);$("password").value="";}catch(e){message("Gelitaanka waa fashilmay. Hubi email iyo password-ka.",true);}};
 $("logoutBtn").onclick=()=>signOut(auth);
@@ -132,6 +191,7 @@ $("search").oninput=render;
 onAuthStateChanged(auth,user=>{
   isAdmin=!!user&&user.uid===ADMIN_UID;
   $("adminForm").classList.toggle("hidden",!isAdmin);
+  $("monthlyAdmin").classList.toggle("hidden",!isAdmin);
   $("logoutBtn").classList.toggle("hidden",!user);
   $("loginBtn").classList.toggle("hidden",!!user);
   if(user&&!isAdmin)message("Account-kan ma laha oggolaanshaha Admin.",true);
@@ -139,6 +199,7 @@ onAuthStateChanged(auth,user=>{
   render();
 });
 loadRecords();
+loadMonthly();
 </script>
 <script>
 if ('serviceWorker' in navigator) {
