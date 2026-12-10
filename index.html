@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Garaad Collection</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#123b67">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
 :root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}
 *{box-sizing:border-box}body{margin:0}.top{background:#123b67;color:white;padding:22px 16px}
@@ -136,6 +139,11 @@ onAuthStateChanged(auth,user=>{
   render();
 });
 loadRecords();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(console.error));
+}
 </script>
 </body>
 </html>

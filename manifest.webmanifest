@@ -1,0 +1,25 @@
+{
+  "id": "/garaad-collection/",
+  "name": "Garaad Collection",
+  "short_name": "Garaad",
+  "description": "Diiwaanka lacagaha la qabtay",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6fb",
+  "theme_color": "#123b67",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
